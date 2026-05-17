@@ -163,25 +163,37 @@ app.post('/api/audit', async (req, res) => {
   let screenshotFailed = false;
 
   try {
-    // 1. Attempt to fetch screenshot
-    const microRes = await axios.get(screenshotUrl, { timeout: 15000 });
-    let actualImageUrl = screenshotUrl;
-
-    if (microRes.data && microRes.data.data && microRes.data.data.screenshot) {
-      actualImageUrl = microRes.data.data.screenshot.url;
+    // 1. Fetch Microlink JSON to get the most reliable screenshot URL
+    const queryUrl = `https://api.microlink.io?url=${encodeURIComponent(website)}&screenshot=true&meta=false&proxy=true`;
+    console.log(`Fetching Microlink JSON for ${businessName}: ${queryUrl}`);
+    
+    let actualImageUrl = '';
+    try {
+      const microRes = await axios.get(queryUrl, { timeout: 15000 });
+      if (microRes.data?.data?.screenshot?.url) {
+        actualImageUrl = microRes.data.data.screenshot.url;
+      } else {
+        throw new Error('No screenshot URL in Microlink response');
+      }
+    } catch (e: any) {
+      console.warn(`Microlink JSON fetch failed: ${e.message}. Using fallback.`);
+      screenshotFailed = true;
     }
 
-    const imageResponse = await axios.get(actualImageUrl, { 
-      responseType: 'arraybuffer',
-      timeout: 10000,
-      headers: { 'User-Agent': 'Mozilla/5.0' }
-    });
-    
-    base64Image = Buffer.from(imageResponse.data).toString('base64');
-    const ct = imageResponse.headers['content-type'];
-    mimeType = (typeof ct === 'string') ? ct : 'image/png';
+    if (!screenshotFailed && actualImageUrl) {
+      // 2. Fetch the actual image bytes
+      const imageResponse = await axios.get(actualImageUrl, { 
+        responseType: 'arraybuffer',
+        timeout: 10000,
+        headers: { 'User-Agent': 'Mozilla/5.0' }
+      });
+      
+      base64Image = Buffer.from(imageResponse.data).toString('base64');
+      const ct = imageResponse.headers['content-type'];
+      mimeType = (typeof ct === 'string') ? ct : 'image/png';
+    }
   } catch (err: any) {
-    console.warn(`Screenshot failed for ${businessName}: ${err.message}. Falling back to text audit.`);
+    console.warn(`Image processing failed for ${businessName}: ${err.message}. Falling back to text audit.`);
     screenshotFailed = true;
   }
 
